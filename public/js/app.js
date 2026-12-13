@@ -411,20 +411,44 @@
     const amtNum = Number(amount);
     const amt = (!isNaN(amtNum) && amtNum > 0) ? String(amtNum) : '1678';
     const cleanNote = String(note || `KrishanaPredi Rs ${amt}`).replace(/[^a-zA-Z0-9 ]/g, ' ').trim().slice(0, 40);
-    const txRef = 'KP' + Date.now();
 
-    const query = `pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amt)}&cu=INR&tn=${encodeURIComponent(cleanNote)}&tr=${encodeURIComponent(txRef)}`;
+    // Clean NPCI UPI query (no merchant-only 'tr' param so personal UPI IDs are accepted by all apps)
+    const query = `pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amt)}&cu=INR&tn=${encodeURIComponent(cleanNote)}`;
     const standardUpi = `upi://pay?${query}`;
 
-    // Direct custom app schemes work across Android browsers, WebViews (Instagram/Telegram), and iOS
-    const phonepeUri = `phonepe://pay?${query}`;
-    const gpayUri = `tez://upi/pay?${query}`;
-    const paytmUri = `paytmmp://pay?${query}`;
+    const ua = navigator.userAgent || '';
+    const isAndroid = /Android/i.test(ua);
+    const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isInAppWebView = /FBAN|FBAV|Instagram|Telegram|WhatsApp|wv\)|WebView/i.test(ua);
+
+    let phonepeUri, gpayUri, paytmUri;
+
+    if (isAndroid && !isInAppWebView) {
+      // Android Chrome / Samsung / Firefox: standard Android Intent with package + universal upi:// fallback
+      const fallback = encodeURIComponent(standardUpi);
+      phonepeUri = `intent://pay?${query}#Intent;scheme=upi;package=com.phonepe.app;S.browser_fallback_url=${fallback};end`;
+      gpayUri = `intent://pay?${query}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;S.browser_fallback_url=${fallback};end`;
+      paytmUri = `intent://pay?${query}#Intent;scheme=upi;package=net.one97.paytm;S.browser_fallback_url=${fallback};end`;
+    } else if (isAndroid) {
+      // Android In-App WebView (Instagram / Telegram / WhatsApp): direct schemes
+      phonepeUri = `phonepe://pay?${query}`;
+      gpayUri = `gpay://upi/pay?${query}`;
+      paytmUri = `paytmmp://pay?${query}`;
+    } else if (isIOS) {
+      // iOS Safari / iPhone
+      phonepeUri = `phonepe://pay?${query}`;
+      gpayUri = `tez://upi/pay?${query}`;
+      paytmUri = `paytmmp://pay?${query}`;
+    } else {
+      phonepeUri = standardUpi;
+      gpayUri = standardUpi;
+      paytmUri = standardUpi;
+    }
 
     return { standardUpi, phonepeUri, gpayUri, paytmUri, upiId, amt };
   }
 
-  // Helper: Attach UPI Link to Button with smart mobile launch + fallback
+  // Helper: Attach UPI Link to Button using NATIVE <a> navigation (no preventDefault on mobile!)
   function attachAppOpener(elementId, appUri, standardUpi, upiId, appName) {
     const el = document.getElementById(elementId);
     if (!el) return;
@@ -433,13 +457,15 @@
     const isAndroid = /Android/i.test(ua);
     const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     const isMobile = isAndroid || isIOS;
+    const isInAppWebView = /FBAN|FBAV|Instagram|Telegram|WhatsApp|wv\)|WebView/i.test(ua);
 
-    // Set direct href so mobile browsers recognize a genuine user-initiated deep link
+    // Direct href preserves trusted user gesture so Android/iOS opens the installed APK natively
     el.href = isMobile ? appUri : '#';
+    el.removeAttribute('target');
 
     el.onclick = (e) => {
       if (!isMobile) {
-        // Desktop browser cannot open PhonePe/GPay/Paytm APKs
+        // Desktop (Mac/Windows) cannot open mobile PhonePe/GPay/Paytm APKs
         e.preventDefault();
         if (navigator.clipboard?.writeText) {
           navigator.clipboard.writeText(upiId).catch(() => {});
@@ -448,23 +474,19 @@
         return false;
       }
 
-      // On Mobile (Android / iOS): launch the specific app URI directly
-      e.preventDefault();
+      // On Mobile: DO NOT call e.preventDefault() — let native browser navigation launch the APK!
       showToast(`Opening ${appName}...`, 'success');
 
-      const launchStartedAt = Date.now();
-      window.location.href = appUri;
-
-      // If specific app scheme didn't open within 1.2s on Android (e.g. app not installed or scheme blocked),
-      // automatically fall back to universal upi://pay chooser!
-      if (isAndroid && appUri !== standardUpi) {
+      // In Android WebView only, if custom scheme didn't open the app within 1.4s, fall back to upi://pay
+      if (isAndroid && isInAppWebView && appUri !== standardUpi) {
+        const started = Date.now();
         setTimeout(() => {
-          if (!document.hidden && (Date.now() - launchStartedAt) < 2500) {
+          if (!document.hidden && (Date.now() - started) < 2500) {
             window.location.href = standardUpi;
           }
-        }, 1200);
+        }, 1400);
       }
-      return false;
+      return true;
     };
   }
 

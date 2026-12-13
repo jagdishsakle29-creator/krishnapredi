@@ -76,10 +76,12 @@
     <!-- Navigation Subtabs -->
     <div class="filter-bar">
       <div class="filter-btn-group">
-        <button type="button" class="filter-btn active" data-tab="deposits">
+        <button type="button" class="filter-btn active" data-tab="requests">
+          PLAN PURCHASES <span id="tabPendingPlanBadge" style="display: none; background: var(--admin-yellow); color: #000; border-radius: 99px; padding: 1px 7px; font-size: 0.7rem; font-weight: 900; margin-left: 4px;">0</span>
+        </button>
+        <button type="button" class="filter-btn" data-tab="deposits">
           WALLET DEPOSITS <span id="tabPendingDepositBadge" style="display: none; background: var(--admin-yellow); color: #000; border-radius: 99px; padding: 1px 7px; font-size: 0.7rem; font-weight: 900; margin-left: 4px;">0</span>
         </button>
-        <button type="button" class="filter-btn" data-tab="requests">PLAN PURCHASES</button>
         <button type="button" class="filter-btn" data-tab="keys">KEYS REPOSITORY</button>
         <button type="button" class="filter-btn" data-tab="gamelinks">GAME LINKS</button>
       </div>
@@ -89,7 +91,7 @@
     </div>
 
     <!-- 0. Wallet Deposits Sub-View -->
-    <div id="subviewDeposits">
+    <div id="subviewDeposits" style="display: none;">
       <!-- Status Filter -->
       <div style="display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap;">
         <button type="button" class="dep-filter-btn active" data-status="all" style="background: rgba(255,255,255,0.08); border: 1px solid var(--admin-border); color: #fff; padding: 4px 12px; border-radius: 999px; font-size: 0.78rem; cursor: pointer;">All Deposits</button>
@@ -105,7 +107,7 @@
     </div>
 
     <!-- 1. Requests Sub-View -->
-    <div id="subviewRequests" style="display: none;">
+    <div id="subviewRequests">
       <!-- Status Filter -->
       <div style="display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap;">
         <button type="button" class="req-filter-btn active" data-status="all" style="background: rgba(255,255,255,0.08); border: 1px solid var(--admin-border); color: #fff; padding: 4px 12px; border-radius: 999px; font-size: 0.78rem; cursor: pointer;">All</button>
@@ -176,6 +178,6 @@
     </div>
   </div>
 
-  <script src="/js/admin.js"></script>
+  <script src="/js/admin.js?v=20261213"></script>
 </body>
 </html>

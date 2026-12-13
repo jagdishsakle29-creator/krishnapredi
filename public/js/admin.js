@@ -61,7 +61,13 @@
     showGate();
   });
 
+  let adminRefreshTimer = null;
+
   function showGate() {
+    if (adminRefreshTimer) {
+      clearInterval(adminRefreshTimer);
+      adminRefreshTimer = null;
+    }
     gate.style.display = 'block';
     dashboard.style.display = 'none';
     logoutBtn.style.display = 'none';
@@ -76,8 +82,17 @@
     sessionTag.textContent = 'OWNER: LORDGROW';
     sessionTag.style.color = 'var(--admin-green)';
     loadStats();
-    loadDeposits();
     loadRequests();
+    loadDeposits();
+
+    if (adminRefreshTimer) clearInterval(adminRefreshTimer);
+    adminRefreshTimer = setInterval(() => {
+      if (adminToken && !document.hidden) {
+        loadStats();
+        loadRequests();
+        loadDeposits();
+      }
+    }, 10000);
   }
 
   // Load Metrics
@@ -89,18 +104,29 @@
       const data = await res.json();
       if (data.success) {
         const stats = data.stats;
-        document.getElementById('statPendingCount').textContent = stats.pending || 0;
-        document.getElementById('statApprovedCount').textContent = stats.approved || 0;
-        document.getElementById('statTotalVolume').textContent = `₹${(stats.totalRevenue || 0).toLocaleString('en-IN')}`;
-        document.getElementById('statKeysCount').textContent = stats.totalKeys || 0;
+        const pendingPlan = stats.pending || 0;
+        const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+
+        setTxt('statPendingCount', pendingPlan);
+        setTxt('statApprovedCount', stats.approved || 0);
+        setTxt('statTotalVolume', `₹${(stats.totalRevenue || 0).toLocaleString('en-IN')}`);
+        setTxt('statKeysCount', stats.totalKeys || 0);
+
+        const planBadge = document.getElementById('tabPendingPlanBadge');
+        if (planBadge) {
+          if (pendingPlan > 0) {
+            planBadge.textContent = pendingPlan;
+            planBadge.style.display = 'inline-block';
+          } else {
+            planBadge.style.display = 'none';
+          }
+        }
 
         // Wallet Deposit stats
         const pendingDep = stats.pendingDeposits || 0;
         const depVol = stats.totalDepositVolume || 0;
-        const pendingDepEl = document.getElementById('statPendingDepositsCount');
-        if (pendingDepEl) pendingDepEl.textContent = pendingDep;
-        const depVolEl = document.getElementById('statDepositVolume');
-        if (depVolEl) depVolEl.textContent = `₹${depVol.toLocaleString('en-IN')}`;
+        setTxt('statPendingDepositsCount', pendingDep);
+        setTxt('statDepositVolume', `₹${depVol.toLocaleString('en-IN')}`);
 
         const tabBadge = document.getElementById('tabPendingDepositBadge');
         if (tabBadge) {

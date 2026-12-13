@@ -208,6 +208,9 @@
         <!-- Single Pure Dynamic UPI QR Container -->
         <div class="qr-container">
           <img id="qrDisplayImg" src="" alt="Payment UPI QR" class="qr-img">
+          <div id="qrAmountCaption" style="margin-top: 8px; font-size: 0.78rem; font-weight: 800; color: #0b1220; letter-spacing: 0.4px;">
+            SCAN &amp; PAY ₹1,678
+          </div>
         </div>
 
         <!-- UPI ID Box with One-Click Copy -->
@@ -248,23 +251,29 @@
             After completing payment in your UPI app, upload your payment screenshot and reference (UTR) for server-side verification.
           </p>
 
-          <form id="paymentSubmitForm">
+          <form id="paymentSubmitForm" novalidate>
             <div class="form-group">
-              <label class="form-label" for="paymentUtr">12-Digit Payment UTR / Transaction Reference (Digits Only)</label>
-              <input type="tel" id="paymentUtr" class="form-input" placeholder="Enter 12-digit UTR number (e.g. 428190284729)" maxlength="12" minlength="12" pattern="[0-9]{12}" inputmode="numeric" autocomplete="off" required>
+              <div style="display: flex; justify-content: space-between; align-items: center;">
+                <label class="form-label" for="paymentUtr">12-Digit Payment UTR / Transaction Reference (Digits Only)</label>
+                <span id="paymentUtrCount" style="font-size: 0.72rem; font-weight: 700; color: var(--text-muted);">0 / 12</span>
+              </div>
+              <input type="tel" id="paymentUtr" class="form-input" placeholder="Enter 12-digit UTR number (e.g. 428190284729)" maxlength="12" minlength="12" pattern="[0-9]{12}" inputmode="numeric" autocomplete="off">
               <div style="font-size: 0.72rem; color: var(--neon-accent); margin-top: 4px;">* Enter the exact 12-digit numeric reference from your payment confirmation.</div>
             </div>
 
             <div class="form-group">
               <label class="form-label">Payment Screenshot (Mandatory)</label>
               <div class="upload-dropzone" id="dropzoneBox">
-                <input type="file" id="screenshotFile" accept="image/*" style="display: none;" required>
+                <input type="file" id="screenshotFile" accept="image/*" style="display: none;">
                 <div id="dropzoneText">
                   <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--neon-green)" stroke-width="2" style="margin-bottom: 6px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                   <div style="font-weight: 700; font-size: 0.88rem; color: #fff;">Upload Payment Screenshot</div>
                   <div style="font-size: 0.74rem; color: var(--text-muted);">Tap or drag screenshot here</div>
                 </div>
                 <img id="screenshotPreview" class="screenshot-preview" alt="Screenshot Preview">
+                <div id="screenshotChangeHint" style="display: none; font-size: 0.74rem; color: var(--neon-green); margin-top: 8px; font-weight: 600;">
+                  ✓ Screenshot selected — Tap to change
+                </div>
               </div>
             </div>
 
@@ -323,8 +332,8 @@
           </p>
 
           <div class="key-display-box">
-            <span style="font-size: 0.72rem; text-transform: uppercase; color: var(--text-muted); letter-spacing: 1px;">Your Unique License Key</span>
-            <span class="key-code" id="displayApprovedKey">KRISHANAPREDIXXXXXXXXXXXX</span>
+            <span style="font-size: 0.72rem; text-transform: uppercase; color: var(--text-muted); letter-spacing: 1px;">Your 9-Digit License Key</span>
+            <span class="key-code" id="displayApprovedKey" style="letter-spacing: 4px; font-size: 1.5rem;">000000000</span>
             <button type="button" class="btn-primary" id="copyApprovedKeyBtn" style="padding: 10px 18px; font-size: 0.84rem;">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
               COPY KEY
@@ -334,6 +343,20 @@
           <button type="button" class="btn-secondary" id="proceedToActivateKeyBtn">
             <span>PROCEED TO ACTIVATE KEY</span>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+
+        <!-- Rejected State -->
+        <div id="statusRejectedState" style="display: none;">
+          <div style="width: 60px; height: 60px; margin: 0 auto 12px; border-radius: 50%; background: rgba(255, 51, 102, 0.15); display: flex; align-items: center; justify-content: center; border: 2px solid var(--red-accent); color: var(--red-accent); font-size: 1.8rem; font-weight: 800;">
+            ✕
+          </div>
+          <h2 style="font-family: var(--font-display); font-size: 1.35rem; color: #fff; margin-bottom: 6px;">PAYMENT REJECTED</h2>
+          <p id="statusRejectReason" style="font-size: 0.85rem; color: var(--red-accent); margin-bottom: 16px;">
+            Your payment proof could not be verified.
+          </p>
+          <button type="button" class="btn-primary" id="retryPaymentBtn">
+            <span>TRY AGAIN / SUBMIT NEW PROOF</span>
           </button>
         </div>
       </div>
@@ -346,20 +369,20 @@
       <div class="glass-panel">
         <h2 style="font-family: var(--font-display); font-size: 1.35rem; color: #fff; margin-bottom: 8px; text-align: center;">ENTER YOUR KEY</h2>
         <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 20px; text-align: center;">
-          Paste your 25-character approved license key to activate your plan.
+          Paste your 9-digit approved license key to activate your plan.
         </p>
 
         <form id="keyActivationForm">
           <div class="form-group">
-            <label class="form-label" for="inputLicenseKey">License Key</label>
+            <label class="form-label" for="inputLicenseKey">9-Digit License Key</label>
             <div class="input-with-button">
-              <input type="text" id="inputLicenseKey" class="form-input" placeholder="KRISHANAPREDI..." required style="font-family: monospace; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;">
+              <input type="tel" id="inputLicenseKey" class="form-input" placeholder="Enter 9-digit key (e.g. 482910573)" maxlength="9" minlength="9" inputmode="numeric" autocomplete="off" required style="font-family: monospace; font-weight: 700; letter-spacing: 2px;">
               <button type="button" class="btn-secondary" id="pasteFromClipboardBtn" style="width: auto; padding: 0 14px; font-size: 0.8rem;">
                 PASTE
               </button>
             </div>
             <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 6px;">
-              Format: KRISHANAPREDI + 12 alphanumeric characters
+              Format: Exact 9-digit numeric license key received after admin approval
             </div>
           </div>
 
@@ -656,7 +679,7 @@
           <span style="font-size: 0.8rem; font-weight: 700; color: #fff;">Active Key:</span>
           <button type="button" class="btn-copy-small" id="dashCopyKeyBtn">COPY KEY</button>
         </div>
-        <div id="dashActiveKeyText" style="font-family: monospace; font-size: 0.85rem; color: var(--neon-accent); word-break: break-all; margin-bottom: 12px;">KRISHANAPREDI...</div>
+        <div id="dashActiveKeyText" style="font-family: monospace; font-size: 0.95rem; letter-spacing: 2px; color: var(--neon-accent); word-break: break-all; margin-bottom: 12px;">---------</div>
 
         <div style="border-top: 1px solid var(--border-glass); padding-top: 10px;">
           <span style="font-size: 0.75rem; color: var(--text-muted);">Active Game Link:</span>

@@ -144,13 +144,27 @@ const upload = multer({
   storage: storage,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) {
+    const allowedExt = /\.(png|jpe?g|webp|gif|heic|heif|bmp)$/i;
+    if (file.mimetype.startsWith('image/') || allowedExt.test(file.originalname || '')) {
       cb(null, true);
     } else {
-      cb(new Error('Only image files are allowed!'), false);
+      cb(new Error('Only image files (PNG, JPG, WEBP, HEIC) are allowed!'), false);
     }
   }
 });
+
+// Wrapper to return clean JSON errors for Multer upload failures
+function handleScreenshotUpload(req, res, next) {
+  upload.single('screenshot')(req, res, (err) => {
+    if (err) {
+      const msg = err.code === 'LIMIT_FILE_SIZE'
+        ? 'Screenshot file is too large (max 10MB allowed).'
+        : (err.message || 'Failed to upload payment screenshot.');
+      return res.status(400).json({ success: false, message: msg });
+    }
+    next();
+  });
+}
 
 // Admin JWT Authentication Middleware
 function verifyAdmin(req, res, next) {
@@ -241,14 +255,9 @@ const PLANS = [
   }
 ];
 
-// Helper: Generate Unique Key in specified format: KRISHANAPREDI + 12 alphanumeric characters
+// Helper: Generate Unique 9-Digit Numeric License Key (e.g. 482910573)
 function generateUniqueKey() {
-  const chars = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  let randomPart = '';
-  for (let i = 0; i < 12; i++) {
-    randomPart += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  const key = `KRISHANAPREDI${randomPart}`;
+  const key = String(Math.floor(100000000 + Math.random() * 900000000));
   // Ensure uniqueness in database
   const exists = db.keys.find(k => k.key === key);
   if (exists) return generateUniqueKey();
@@ -264,17 +273,19 @@ app.get('/api/plans', (req, res) => {
   res.json({ success: true, plans: PLANS });
 });
 
-// 2. Generate Dynamic UPI QR Code
+// 2. Generate Dynamic UPI QR Code (Pre-filled with exact selected plan/deposit amount)
 app.get('/api/payment/qr', async (req, res) => {
   try {
-    const amount = req.query.amount || '1678';
+    const parsedAmount = Number(req.query.amount);
+    const amount = (!isNaN(parsedAmount) && parsedAmount > 0) ? String(parsedAmount) : '1678';
+    const planLabel = (req.query.note || `KrishanaPredi Rs ${amount}`).toString().slice(0, 50);
     const upiId = 'narwariya321@axl';
     const payeeName = 'Khushi Naravriya';
-    const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amount)}&cu=INR&tn=${encodeURIComponent('KrishanaPredi Plan Purchase')}`;
+    const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amount)}&cu=INR&tn=${encodeURIComponent(planLabel)}`;
 
     const qrDataUrl = await QRCode.toDataURL(upiUrl, {
       errorCorrectionLevel: 'M',
-      margin: 3,
+      margin: 2,
       width: 380,
       color: {
         dark: '#000000',
@@ -285,10 +296,10 @@ app.get('/api/payment/qr', async (req, res) => {
     res.json({
       success: true,
       upiId,
+      payeeName,
       amount,
       upiUrl,
-      qrDataUrl,
-      uploadedQrUrl: '/images/qr_uploaded.png'
+      qrDataUrl
     });
   } catch (err) {
     console.error('QR Generation error:', err);
@@ -437,7 +448,13 @@ app.get('/api/auth/me', (req, res) => {
 });
 
 // 6. Submit Payment Request with Screenshot
-app.post('/api/payment/submit', upload.single('screenshot'), (req, res) => {
+app.post('/api/payment/submit', handleScreenshotUpload, (req, res) => {
+  const removeUploadedFile = () => {
+    if (req.file && req.file.path) {
+      fs.unlink(req.file.path, () => {});
+    }
+  };
+
   try {
     const { planId, amount, utr, userId } = req.body;
     const plan = PLANS.find(p => p.id === planId) || PLANS.find(p => p.price === Number(amount));
@@ -449,9 +466,21 @@ app.post('/api/payment/submit', upload.single('screenshot'), (req, res) => {
     // Strict 12-digit UTR validation
     const cleanUtr = (utr || '').trim();
     if (!/^\d{12}$/.test(cleanUtr)) {
+      removeUploadedFile();
       return res.status(400).json({
         success: false,
         message: 'Invalid UTR! Please enter exact 12-digit numeric UTR / Reference number from your payment app.'
+      });
+    }
+
+    // Prevent duplicate UTR submissions (unless previously rejected)
+    const duplicatePaymentUtr = db.paymentRequests.find(p => p.utr === cleanUtr && p.status !== 'REJECTED');
+    const duplicateDepositUtr = (db.walletDeposits || []).find(d => d.utr === cleanUtr && d.status !== 'REJECTED');
+    if (duplicatePaymentUtr || duplicateDepositUtr) {
+      removeUploadedFile();
+      return res.status(400).json({
+        success: false,
+        message: 'This 12-digit UTR has already been submitted. Please check your status or enter a new UTR.'
       });
     }
 
@@ -461,7 +490,7 @@ app.post('/api/payment/submit', upload.single('screenshot'), (req, res) => {
       userId: userId || 'GUEST_' + Date.now(),
       planId: plan ? plan.id : (planId || 'custom'),
       planName: plan ? plan.name : `Plan ₹${amount}`,
-      amount: Number(amount) || (plan ? plan.price : 1678),
+      amount: plan ? plan.price : (Number(amount) || 1678),
       durationDays: plan ? plan.durationDays : 3,
       dailyPredictions: plan ? plan.dailyPredictions : 9,
       utr: cleanUtr,
@@ -483,6 +512,7 @@ app.post('/api/payment/submit', upload.single('screenshot'), (req, res) => {
       status: paymentReq.status
     });
   } catch (err) {
+    removeUploadedFile();
     console.error('Payment submit error:', err);
     res.status(500).json({ success: false, message: 'Internal error submitting payment request' });
   }
@@ -516,12 +546,13 @@ app.post('/api/keys/activate', (req, res) => {
 
   const cleanedKey = key.trim().toUpperCase();
 
-  // Validate Key Format: KRISHANAPREDI + 12 alphanumeric characters
-  const keyRegex = /^KRISHANAPREDI[A-Z0-9]{12}$/;
-  if (!keyRegex.test(cleanedKey)) {
+  // Validate Key Format: Exact 9-digit numeric key (also allows legacy keys if already in DB)
+  const keyRegex = /^\d{9}$/;
+  const legacyKeyRegex = /^KRISHANAPREDI[A-Z0-9]{12}$/;
+  if (!keyRegex.test(cleanedKey) && !legacyKeyRegex.test(cleanedKey)) {
     return res.status(400).json({
       success: false,
-      message: 'Invalid key format! Key must start with KRISHANAPREDI followed by 12 characters.'
+      message: 'Invalid key format! Please enter your exact 9-digit numeric license key.'
     });
   }
 
@@ -916,7 +947,7 @@ app.post('/api/admin/approve', verifyAdmin, (req, res) => {
     });
   }
 
-  // 1. Generate unique key: KRISHANAPREDI + 12 alphanumeric characters
+  // 1. Generate unique 9-digit numeric license key
   const uniqueKey = generateUniqueKey();
 
   // 2. Mark payment as approved

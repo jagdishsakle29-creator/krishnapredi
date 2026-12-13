@@ -328,6 +328,30 @@
     }
   }
 
+  // Helper: Reset Payment Proof Form (UTR & Screenshot)
+  let selectedScreenshotFile = null;
+  function resetPaymentProofForm() {
+    selectedScreenshotFile = null;
+    const utrInput = document.getElementById('paymentUtr');
+    if (utrInput) utrInput.value = '';
+    const utrCounter = document.getElementById('paymentUtrCount');
+    if (utrCounter) {
+      utrCounter.textContent = '0 / 12';
+      utrCounter.style.color = 'var(--text-muted)';
+    }
+    const fileInput = document.getElementById('screenshotFile');
+    if (fileInput) fileInput.value = '';
+    const preview = document.getElementById('screenshotPreview');
+    if (preview) {
+      preview.src = '';
+      preview.style.display = 'none';
+    }
+    const dzText = document.getElementById('dropzoneText');
+    if (dzText) dzText.style.display = 'block';
+    const changeHint = document.getElementById('screenshotChangeHint');
+    if (changeHint) changeHint.style.display = 'none';
+  }
+
   // Select Plan & Open Payment Flow
   async function selectPlanAndOpenPayment(plan) {
     state.selectedPlan = plan;
@@ -335,105 +359,119 @@
       await initGuestSession();
     }
 
+    // Reset previous UTR & screenshot when switching plans
+    resetPaymentProofForm();
+
     // Populate Payment View
     document.getElementById('checkoutPlanName').textContent = plan.name;
     document.getElementById('checkoutAmountDisplay').textContent = `₹${plan.price.toLocaleString('en-IN')}`;
+    const qrCaption = document.getElementById('qrAmountCaption');
+    if (qrCaption) qrCaption.textContent = `SCAN & PAY ₹${plan.price.toLocaleString('en-IN')}`;
     const userDisplay = (state.user && !state.user.isGuest) ? `USER: ${state.user.username.toUpperCase()}` : 'GUEST CHECKOUT';
     document.getElementById('checkoutUserTag').textContent = userDisplay;
 
-    // Fetch Dynamic QR Code from Server
-    await loadPaymentQr(plan.price);
+    // Configure UPI App Deep Links immediately with exact tapped plan amount
+    setupUpiAppLinks(plan.price, plan.name);
+
+    // Fetch Dynamic QR Code from Server (with exact tapped plan amount embedded)
+    await loadPaymentQr(plan.price, plan.name);
 
     switchView('payment');
   }
 
   // Load Payment QR and configure App Deep Links
-  async function loadPaymentQr(amount) {
+  async function loadPaymentQr(amount, planName) {
     try {
-      const res = await fetch(`/api/payment/qr?amount=${amount}`);
+      const note = planName ? `KrishanaPredi ${planName}` : `KrishanaPredi Rs ${amount}`;
+      const res = await fetch(`/api/payment/qr?amount=${encodeURIComponent(amount)}&note=${encodeURIComponent(note)}`);
       const data = await res.json();
       if (data.success) {
         state.qrData = data;
-        
-        // Single Pure Dynamic QR
+
+        // Always use Dynamic Amount-Embedded QR Code
         const qrImg = document.getElementById('qrDisplayImg');
-        if (qrImg) qrImg.src = data.uploadedQrUrl ? `${data.uploadedQrUrl}?v=${Date.now()}` : data.qrDataUrl;
+        if (qrImg && data.qrDataUrl) qrImg.src = data.qrDataUrl;
+
+        const qrCaption = document.getElementById('qrAmountCaption');
+        if (qrCaption) qrCaption.textContent = `SCAN & PAY ₹${Number(data.amount || amount).toLocaleString('en-IN')}`;
 
         // Configure Deep Links for Mobile Apps
-        setupUpiAppLinks(data.amount);
+        setupUpiAppLinks(data.amount || amount);
       }
     } catch (err) {
       console.error('QR fetch error:', err);
+      showToast('Failed to load payment QR. Please try again.', 'error');
     }
   }
 
-  // Helper: Build precise Android Intent, iOS Scheme, and Universal UPI links
+  // Helper: Build reliable UPI App Deep Links (PhonePe, GPay, Paytm, Universal UPI)
   function buildUpiUrls(amount, note) {
     const upiId = 'narwariya321@axl';
     const payeeName = 'Khushi Naravriya';
-    const amt = String(amount || 300);
-    const tn = note || 'KrishanaPredi';
+    const amtNum = Number(amount);
+    const amt = (!isNaN(amtNum) && amtNum > 0) ? String(amtNum) : '1678';
+    const cleanNote = String(note || `KrishanaPredi Rs ${amt}`).replace(/[^a-zA-Z0-9 ]/g, ' ').trim().slice(0, 40);
+    const txRef = 'KP' + Date.now();
 
-    const standardUpi = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amt)}&cu=INR&tn=${encodeURIComponent(tn)}`;
+    const query = `pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amt)}&cu=INR&tn=${encodeURIComponent(cleanNote)}&tr=${encodeURIComponent(txRef)}`;
+    const standardUpi = `upi://pay?${query}`;
 
-    const isAndroid = /Android/i.test(navigator.userAgent);
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    // Direct custom app schemes work across Android browsers, WebViews (Instagram/Telegram), and iOS
+    const phonepeUri = `phonepe://pay?${query}`;
+    const gpayUri = `tez://upi/pay?${query}`;
+    const paytmUri = `paytmmp://pay?${query}`;
 
-    let phonepeUri, gpayUri, paytmUri;
-
-    if (isAndroid) {
-      // Android Intent format launches the APK directly without browser prompt errors
-      phonepeUri = `intent://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amt)}&cu=INR&tn=${encodeURIComponent(tn)}#Intent;scheme=upi;package=com.phonepe.app;end`;
-      gpayUri = `intent://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amt)}&cu=INR&tn=${encodeURIComponent(tn)}#Intent;scheme=upi;package=com.google.android.apps.nbu.paisa.user;end`;
-      paytmUri = `intent://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amt)}&cu=INR&tn=${encodeURIComponent(tn)}#Intent;scheme=upi;package=net.one97.paytm;end`;
-    } else if (isIOS) {
-      phonepeUri = `phonepe://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amt)}&cu=INR&tn=${encodeURIComponent(tn)}`;
-      gpayUri = `tez://upi/pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amt)}&cu=INR&tn=${encodeURIComponent(tn)}`;
-      paytmUri = `paytmmp://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(payeeName)}&am=${encodeURIComponent(amt)}&cu=INR&tn=${encodeURIComponent(tn)}`;
-    } else {
-      // Desktop / Mac Simulator
-      phonepeUri = standardUpi;
-      gpayUri = standardUpi;
-      paytmUri = standardUpi;
-    }
-
-    return { standardUpi, phonepeUri, gpayUri, paytmUri, upiId };
+    return { standardUpi, phonepeUri, gpayUri, paytmUri, upiId, amt };
   }
 
-  // Helper: Attach UPI Link to Button
+  // Helper: Attach UPI Link to Button with smart mobile launch + fallback
   function attachAppOpener(elementId, appUri, standardUpi, upiId, appName) {
     const el = document.getElementById(elementId);
     if (!el) return;
 
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const isAndroid = /Android/i.test(navigator.userAgent);
-    const isMacDesktop = navigator.platform?.toUpperCase().indexOf('MAC') >= 0 && !isIOS;
+    const ua = navigator.userAgent || '';
+    const isAndroid = /Android/i.test(ua);
+    const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isMobile = isAndroid || isIOS;
 
-    // Set href directly to ensure mobile browsers treat it as user navigation
-    el.href = appUri;
+    // Set direct href so mobile browsers recognize a genuine user-initiated deep link
+    el.href = isMobile ? appUri : '#';
 
     el.onclick = (e) => {
-      // Always copy UPI ID to clipboard as immediate safeguard
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(upiId).catch(() => {});
-      }
-
-      if (isMacDesktop) {
-        // Desktop Mac does not have PhonePe/GPay APKs installed
+      if (!isMobile) {
+        // Desktop browser cannot open PhonePe/GPay/Paytm APKs
         e.preventDefault();
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(upiId).catch(() => {});
+        }
         showToast(`UPI ID (${upiId}) copied! Please scan the QR code with your phone.`, 'success');
         return false;
       }
 
-      showToast(`Opening ${appName}... (UPI ID: ${upiId} copied)`, 'success');
-      // On real mobile (Android & iPhone), let native browser navigation launch the app!
-      return true;
+      // On Mobile (Android / iOS): launch the specific app URI directly
+      e.preventDefault();
+      showToast(`Opening ${appName}...`, 'success');
+
+      const launchStartedAt = Date.now();
+      window.location.href = appUri;
+
+      // If specific app scheme didn't open within 1.2s on Android (e.g. app not installed or scheme blocked),
+      // automatically fall back to universal upi://pay chooser!
+      if (isAndroid && appUri !== standardUpi) {
+        setTimeout(() => {
+          if (!document.hidden && (Date.now() - launchStartedAt) < 2500) {
+            window.location.href = standardUpi;
+          }
+        }, 1200);
+      }
+      return false;
     };
   }
 
   // Setup Plan Purchase Deep Links
-  function setupUpiAppLinks(amount) {
-    const urls = buildUpiUrls(amount, 'Plan_Purchase');
+  function setupUpiAppLinks(amount, planName) {
+    const note = planName ? `KrishanaPredi ${planName}` : `KrishanaPredi Rs ${amount}`;
+    const urls = buildUpiUrls(amount, note);
     attachAppOpener('payPhonePeBtn', urls.phonepeUri, urls.standardUpi, urls.upiId, 'PhonePe');
     attachAppOpener('payGPayBtn', urls.gpayUri, urls.standardUpi, urls.upiId, 'Google Pay');
     attachAppOpener('payPaytmBtn', urls.paytmUri, urls.standardUpi, urls.upiId, 'Paytm');
@@ -452,11 +490,11 @@
 
     // Also fetch dynamic QR code for this wallet amount
     try {
-      const res = await fetch(`/api/payment/qr?amount=${amt}`);
+      const res = await fetch(`/api/payment/qr?amount=${encodeURIComponent(amt)}&note=${encodeURIComponent('KrishanaPredi Wallet Deposit')}`);
       const data = await res.json();
       if (data.success) {
         const qrImg = document.getElementById('walletQrImg');
-        if (qrImg) qrImg.src = data.uploadedQrUrl ? `${data.uploadedQrUrl}?v=${Date.now()}` : data.qrDataUrl;
+        if (qrImg && data.qrDataUrl) qrImg.src = data.qrDataUrl;
         const qrAmt = document.getElementById('walletQrAmtDisplay');
         if (qrAmt) qrAmt.textContent = `₹${Number(amt).toLocaleString('en-IN')}`;
       }
@@ -482,13 +520,23 @@
 
         // Show Approved UI
         document.getElementById('statusPendingState').style.display = 'none';
+        const rejState = document.getElementById('statusRejectedState');
+        if (rejState) rejState.style.display = 'none';
         document.getElementById('statusApprovedState').style.display = 'block';
         document.getElementById('displayApprovedKey').textContent = data.generatedKey;
 
         showToast('Payment Verified by Admin! Key Generated.', 'success');
       } else if (data.status === 'REJECTED') {
         clearInterval(state.pollingInterval);
-        showToast('Payment verification rejected by admin: ' + (data.rejectReason || 'Invalid screenshot'), 'error');
+        localStorage.removeItem('kp_pending_req');
+        const reason = data.rejectReason || 'Invalid screenshot or UTR reference';
+        document.getElementById('statusPendingState').style.display = 'none';
+        document.getElementById('statusApprovedState').style.display = 'none';
+        const rejState = document.getElementById('statusRejectedState');
+        const rejReasonEl = document.getElementById('statusRejectReason');
+        if (rejReasonEl) rejReasonEl.textContent = reason;
+        if (rejState) rejState.style.display = 'block';
+        showToast('Payment verification rejected: ' + reason, 'error');
       }
     } catch (err) {
       console.error('Status check error:', err);
@@ -939,25 +987,26 @@
       }
     });
 
-    // Strict Numeric Enforcement on UTR Inputs (0-9 only, completely silent without popups)
-    function enforceNumericOnly(inputId) {
+    // Strict Numeric Enforcement on UTR Inputs (0-9 only, max 12 digits + live counter)
+    function enforceNumericOnly(inputId, counterId) {
       const el = document.getElementById(inputId);
       if (!el) return;
+      const counterEl = counterId ? document.getElementById(counterId) : null;
 
-      // Realtime input event: silently strip all non-digits, no annoying popups while typing
-      el.addEventListener('input', function() {
-        this.value = this.value.replace(/\D/g, '').slice(0, 12);
-      });
+      const sanitize = () => {
+        el.value = el.value.replace(/\D/g, '').slice(0, 12);
+        if (counterEl) {
+          const len = el.value.length;
+          counterEl.textContent = `${len} / 12`;
+          counterEl.style.color = len === 12 ? 'var(--neon-green)' : 'var(--text-muted)';
+        }
+      };
 
-      // Paste event: silently sanitize to max 12 digits
-      el.addEventListener('paste', function() {
-        setTimeout(() => {
-          this.value = this.value.replace(/\D/g, '').slice(0, 12);
-        }, 0);
-      });
+      el.addEventListener('input', sanitize);
+      el.addEventListener('paste', () => setTimeout(sanitize, 0));
     }
 
-    enforceNumericOnly('paymentUtr');
+    enforceNumericOnly('paymentUtr', 'paymentUtrCount');
     enforceNumericOnly('depositUtr');
 
     // Wallet Deposit Form Submission
@@ -1050,39 +1099,95 @@
       });
     });
 
-    // Dropzone for Payment Screenshot
+    // Dropzone for Payment Screenshot (Click + Drag & Drop, no click-bubble recursion)
     const dropzoneBox = document.getElementById('dropzoneBox');
     const screenshotFileInput = document.getElementById('screenshotFile');
     const screenshotPreview = document.getElementById('screenshotPreview');
     const dropzoneText = document.getElementById('dropzoneText');
+    const screenshotChangeHint = document.getElementById('screenshotChangeHint');
 
-    dropzoneBox?.addEventListener('click', () => screenshotFileInput.click());
-
-    screenshotFileInput?.addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (file) {
-        const reader = new FileReader();
-        reader.onload = (re) => {
+    function handleSelectedScreenshot(file) {
+      if (!file) return;
+      if (file.size > 10 * 1024 * 1024) {
+        showToast('Screenshot is too large! Max size is 10MB.', 'error');
+        return;
+      }
+      selectedScreenshotFile = file;
+      const reader = new FileReader();
+      reader.onload = (re) => {
+        if (screenshotPreview) {
           screenshotPreview.src = re.target.result;
           screenshotPreview.style.display = 'block';
-          dropzoneText.style.display = 'none';
-        };
-        reader.readAsDataURL(file);
+        }
+        if (dropzoneText) dropzoneText.style.display = 'none';
+        if (screenshotChangeHint) screenshotChangeHint.style.display = 'block';
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // Prevent click bubbling from hidden <input> back to #dropzoneBox (fixes Safari/Chrome stack overflow glitch)
+    screenshotFileInput?.addEventListener('click', (e) => {
+      e.stopPropagation();
+    });
+
+    dropzoneBox?.addEventListener('click', (e) => {
+      if (e.target !== screenshotFileInput) {
+        screenshotFileInput?.click();
+      }
+    });
+
+    dropzoneBox?.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropzoneBox.classList.add('drag-over');
+    });
+
+    dropzoneBox?.addEventListener('dragleave', () => {
+      dropzoneBox.classList.remove('drag-over');
+    });
+
+    dropzoneBox?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropzoneBox.classList.remove('drag-over');
+      const droppedFile = e.dataTransfer?.files?.[0];
+      if (droppedFile) {
+        handleSelectedScreenshot(droppedFile);
+      }
+    });
+
+    screenshotFileInput?.addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (file) {
+        handleSelectedScreenshot(file);
+      }
+    });
+
+    // Retry Payment Button (from Rejected Status view)
+    document.getElementById('retryPaymentBtn')?.addEventListener('click', () => {
+      resetPaymentProofForm();
+      if (state.selectedPlan) {
+        switchView('payment');
+      } else {
+        switchView('plans');
       }
     });
 
     // Submit Payment Form
     document.getElementById('paymentSubmitForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const file = screenshotFileInput.files[0];
-      if (!file) {
-        showToast('Please select a payment screenshot', 'error');
+
+      const utrInput = document.getElementById('paymentUtr');
+      const utr = (utrInput?.value || '').replace(/\D/g, '').trim();
+      if (utrInput) utrInput.value = utr;
+
+      if (!/^\d{12}$/.test(utr)) {
+        showToast('Invalid UTR! Please enter exact 12-digit numeric UTR number.', 'error');
+        utrInput?.focus();
         return;
       }
 
-      const utr = (document.getElementById('paymentUtr').value || '').trim();
-      if (!/^\d{12}$/.test(utr)) {
-        showToast('Invalid UTR! Please enter exact 12-digit numeric UTR number.', 'error');
+      const file = selectedScreenshotFile || screenshotFileInput?.files?.[0];
+      if (!file) {
+        showToast('Please upload your payment screenshot first.', 'error');
         return;
       }
 
@@ -1095,33 +1200,44 @@
         formData.append('screenshot', file);
         formData.append('planId', state.selectedPlan ? state.selectedPlan.id : 'plan_1678');
         formData.append('amount', state.selectedPlan ? state.selectedPlan.price : 1678);
-        formData.append('utr', document.getElementById('paymentUtr').value || '');
+        formData.append('utr', utr);
         formData.append('userId', state.user?.id || 'GUEST_' + Date.now());
 
         const res = await fetch('/api/payment/submit', {
           method: 'POST',
           body: formData
         });
-        const data = await res.json();
 
-        if (data.success) {
+        let data;
+        try {
+          data = await res.json();
+        } catch (parseErr) {
+          throw new Error('Server returned an unexpected response. Please retry.');
+        }
+
+        if (res.ok && data.success) {
           showToast('Payment submitted for verification!', 'success');
+          const paidPrice = state.selectedPlan ? state.selectedPlan.price : 1678;
+
           // Update Status View Elements
           document.getElementById('statusReqId').textContent = data.requestId;
           document.getElementById('statusPlanName').textContent = state.selectedPlan ? state.selectedPlan.name : 'Starter';
-          document.getElementById('statusAmount').textContent = `₹${state.selectedPlan ? state.selectedPlan.price : 1678}`;
+          document.getElementById('statusAmount').textContent = `₹${Number(paidPrice).toLocaleString('en-IN')}`;
 
           document.getElementById('statusPendingState').style.display = 'block';
           document.getElementById('statusApprovedState').style.display = 'none';
+          const rejState = document.getElementById('statusRejectedState');
+          if (rejState) rejState.style.display = 'none';
 
+          resetPaymentProofForm();
           startStatusPolling(data.requestId);
           switchView('status');
         } else {
-          showToast(data.message || 'Submission failed', 'error');
+          showToast(data.message || 'Submission failed. Please check UTR and screenshot.', 'error');
         }
       } catch (err) {
         console.error('Payment submit error:', err);
-        showToast('Network error submitting payment', 'error');
+        showToast(err.message || 'Network error submitting payment', 'error');
       } finally {
         submitBtn.disabled = false;
         submitBtn.innerHTML = `
@@ -1163,11 +1279,19 @@
       }
     });
 
-    // Key Activation Form (Server-Side Validation)
+    // Key Activation Form (Server-Side 9-Digit Key Validation)
+    const licenseKeyInput = document.getElementById('inputLicenseKey');
+    licenseKeyInput?.addEventListener('input', function() {
+      this.value = this.value.replace(/\D/g, '').slice(0, 9);
+    });
+
     document.getElementById('keyActivationForm')?.addEventListener('submit', async (e) => {
       e.preventDefault();
-      const key = document.getElementById('inputLicenseKey').value.trim();
-      if (!key) return;
+      const key = (document.getElementById('inputLicenseKey').value || '').replace(/\D/g, '').trim();
+      if (!/^\d{9}$/.test(key)) {
+        showToast('Invalid Key! Please enter your exact 9-digit numeric license key.', 'error');
+        return;
+      }
 
       const submitBtn = document.getElementById('activateKeySubmitBtn');
       submitBtn.disabled = true;

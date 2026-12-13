@@ -509,13 +509,30 @@
 
     try {
       const res = await fetch(`/api/payment/status/${state.pendingRequestId}`);
+      if (res.status === 404) {
+        // Request no longer exists on server -> clear stale pending state
+        clearInterval(state.pollingInterval);
+        state.pendingRequestId = null;
+        localStorage.removeItem('kp_pending_req');
+        switchView('plans');
+        return;
+      }
       const data = await res.json();
       if (!data.success) return;
+
+      // Keep status card details synced (important after page refresh)
+      const reqIdEl = document.getElementById('statusReqId');
+      const planNameEl = document.getElementById('statusPlanName');
+      const amtEl = document.getElementById('statusAmount');
+      if (reqIdEl && data.id) reqIdEl.textContent = data.id;
+      if (planNameEl && data.planName) planNameEl.textContent = data.planName;
+      if (amtEl && data.amount) amtEl.textContent = `₹${Number(data.amount).toLocaleString('en-IN')}`;
 
       if (data.status === 'APPROVED' && data.generatedKey) {
         // Owner Approved!
         state.approvedKey = data.generatedKey;
         localStorage.setItem('kp_approved_key', data.generatedKey);
+        localStorage.removeItem('kp_pending_req');
         clearInterval(state.pollingInterval);
 
         // Show Approved UI
@@ -1266,12 +1283,13 @@
       switchView('pasteKey');
     });
 
-    // Paste from Clipboard helper
+    // Paste from Clipboard helper (extracts 9-digit numeric key cleanly)
     document.getElementById('pasteFromClipboardBtn')?.addEventListener('click', async () => {
       try {
         const text = await navigator.clipboard.readText();
         if (text) {
-          document.getElementById('inputLicenseKey').value = text.trim();
+          const digits = text.replace(/\D/g, '').slice(0, 9);
+          document.getElementById('inputLicenseKey').value = digits || text.trim();
           showToast('Pasted from clipboard', 'success');
         }
       } catch (err) {

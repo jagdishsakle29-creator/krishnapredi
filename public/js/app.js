@@ -497,7 +497,6 @@
     attachAppOpener('payPhonePeBtn', urls.phonepeUri, urls.standardUpi, urls.upiId, 'PhonePe');
     attachAppOpener('payGPayBtn', urls.gpayUri, urls.standardUpi, urls.upiId, 'Google Pay');
     attachAppOpener('payPaytmBtn', urls.paytmUri, urls.standardUpi, urls.upiId, 'Paytm');
-    attachAppOpener('openUpiAppBtn', urls.standardUpi, urls.standardUpi, urls.upiId, 'UPI App');
   }
 
   // Setup Wallet Deposit Deep Links & Dynamic QR
@@ -508,7 +507,6 @@
     attachAppOpener('walletPayPhonePeBtn', urls.phonepeUri, urls.standardUpi, urls.upiId, 'PhonePe');
     attachAppOpener('walletPayGPayBtn', urls.gpayUri, urls.standardUpi, urls.upiId, 'Google Pay');
     attachAppOpener('walletPayPaytmBtn', urls.paytmUri, urls.standardUpi, urls.upiId, 'Paytm');
-    attachAppOpener('walletOpenUpiAppBtn', urls.standardUpi, urls.standardUpi, urls.upiId, 'UPI App');
 
     // Also fetch dynamic QR code for this wallet amount
     try {

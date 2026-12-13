@@ -803,7 +803,7 @@ body::before {
 
 .payment-apps-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   margin-bottom: 16px;
 }
@@ -1956,7 +1956,7 @@ body::before {
   }
 
   .payment-apps-grid {
-    grid-template-columns: repeat(2, 1fr) !important;
+    grid-template-columns: repeat(3, 1fr) !important;
     gap: 8px !important;
   }
 

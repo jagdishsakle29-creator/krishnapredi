@@ -1,3 +1,8 @@
 node_modules/
 .DS_Store
 .vercel/
+yt-video-studio/
+fruit-merge/android/
+fruit-merge/node_modules/
+fruit-merge/*.apk
+fruit-merge/*.zip

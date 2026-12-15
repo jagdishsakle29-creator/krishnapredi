@@ -109,6 +109,19 @@ try {
   console.error('⚠️ Could not mount OK.WIN sub-app:', e.message);
 }
 
+// Mount Fruit Merge Game at /fruit-merge
+const FRUIT_MERGE_DIR = path.join(__dirname, 'fruit-merge', 'www');
+app.use('/fruit-merge', (req, res, next) => {
+  if (req.path === '/' && !req.originalUrl.split('?')[0].endsWith('/')) {
+    const query = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+    return res.redirect(301, '/fruit-merge/' + query);
+  }
+  next();
+}, express.static(FRUIT_MERGE_DIR));
+app.get('/fruit-merge/', (req, res) => {
+  res.sendFile(path.join(FRUIT_MERGE_DIR, 'index.html'));
+});
+
 // Keep-Alive / Health Check Endpoints
 app.get('/ping', (req, res) => res.status(200).send('PONG'));
 app.get('/healthz', (req, res) => res.status(200).json({ status: 'OK', uptime: process.uptime() }));

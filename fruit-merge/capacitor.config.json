@@ -1,9 +1,0 @@
-{
-  "appId": "com.fruitmergedrop.puzzle",
-  "appName": "Fruit Merge Drop",
-  "webDir": "www",
-  "bundledWebRuntime": false,
-  "android": {
-    "backgroundColor": "#02140f"
-  }
-}
